@@ -388,7 +388,9 @@ func (ip *InboundProxy) Start(ctx context.Context) error {
 
 		r.Body = http.MaxBytesReader(w, r.Body, inboundMaxBodySize)
 
-		stripSensitiveHeaders(r)
+		// The chat route authenticated with a 1claw runtime-chat JWT whatever
+		// the inbound mode, so its Authorization is ours and is always stripped.
+		stripSensitiveHeaders(r, !isChatCompletions && forwardsCallerAuthorization(ip.auth.mode))
 
 		cw := &countingResponseWriter{ResponseWriter: w}
 		proxy.ServeHTTP(cw, r)
@@ -487,13 +489,25 @@ func (c *countingResponseWriter) Flush() {
 	}
 }
 
-func stripSensitiveHeaders(r *http.Request) {
+// forwardsCallerAuthorization reports whether the caller's Authorization header
+// reaches the user process. Only in "public" mode: the sidecar checks no 1claw
+// credential there, so the header belongs to the caller and the user's app may
+// run its own auth on it. In api_key and jwt modes it carries the 1claw
+// credential the sidecar just verified, which must not leak into tenant code.
+// Any other (unknown) mode strips it.
+func forwardsCallerAuthorization(mode string) bool {
+	return mode == "public"
+}
+
+func stripSensitiveHeaders(r *http.Request, keepAuthorization bool) {
 	headersToStrip := []string{
 		"X-Forwarded-For",
 		"X-Forwarded-Host",
 		"X-Forwarded-Proto",
 		"X-Real-Ip",
-		"Authorization",
+	}
+	if !keepAuthorization {
+		headersToStrip = append(headersToStrip, "Authorization")
 	}
 	for key := range r.Header {
 		lower := strings.ToLower(key)
@@ -514,9 +528,9 @@ func extractIP(r *http.Request) string {
 	return host
 }
 
-// StripSensitiveHeaders is exported for testing.
+// StripSensitiveHeaders is exported for testing. It strips Authorization too.
 func StripSensitiveHeaders(r *http.Request) {
-	stripSensitiveHeaders(r)
+	stripSensitiveHeaders(r, false)
 }
 
 // --- Connection-limited listener ---
