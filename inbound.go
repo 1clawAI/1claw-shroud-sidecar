@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -15,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 )
 
@@ -235,6 +237,66 @@ func (ia *InboundAuth) checkJWT(r *http.Request) (bool, string) {
 	return true, ""
 }
 
+// --- Waiting for the user app ---
+
+// On a cold start Cloud Run routes the waking request as soon as the sidecar
+// listens, which is before the user's app has bound USER_PORT: the request was
+// answered 502 in about 2 s and the retry got 200 (customer report 11-29).
+// Dials refused by the app's port are retried until it listens. Nothing of
+// the request has been sent at dial time, so this is safe for any method.
+// The wait is long until the app has accepted once, then short, so an app
+// that has crashed still fails fast.
+const (
+	userAppColdWait   = 30 * time.Second
+	userAppWarmWait   = 2 * time.Second
+	userAppRetryEvery = 150 * time.Millisecond
+)
+
+type userAppDialer struct {
+	cold, warm time.Duration
+	ready      atomic.Bool
+	dial       func(ctx context.Context, network, addr string) (net.Conn, error)
+}
+
+func (d *userAppDialer) DialContext(ctx context.Context, network, addr string) (net.Conn, error) {
+	wait := d.cold
+	if d.ready.Load() {
+		wait = d.warm
+	}
+	deadline := time.Now().Add(wait)
+	for {
+		conn, err := d.dial(ctx, network, addr)
+		if err == nil {
+			d.ready.Store(true)
+			return conn, nil
+		}
+		if !isConnRefused(err) || time.Now().After(deadline) {
+			return nil, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(userAppRetryEvery):
+		}
+	}
+}
+
+func isConnRefused(err error) bool {
+	var op *net.OpError
+	if !errors.As(err, &op) {
+		return false
+	}
+	return errors.Is(err, syscall.ECONNREFUSED)
+}
+
+func newUserAppTransport(cold, warm time.Duration) *http.Transport {
+	base := &net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}
+	d := &userAppDialer{cold: cold, warm: warm, dial: base.DialContext}
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.DialContext = d.DialContext
+	return t
+}
+
 // --- Inbound Proxy Server ---
 
 type InboundProxy struct {
@@ -319,6 +381,7 @@ func (ip *InboundProxy) authenticateRuntimeChatJWT(r *http.Request) (bool, strin
 func (ip *InboundProxy) Start(ctx context.Context) error {
 	target, _ := url.Parse(fmt.Sprintf("http://localhost:%s", ip.userPort))
 	proxy := httputil.NewSingleHostReverseProxy(target)
+	proxy.Transport = newUserAppTransport(userAppColdWait, userAppWarmWait)
 	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, http.StatusBadGateway, "user container unreachable: "+err.Error())
 	}
