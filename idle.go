@@ -82,7 +82,7 @@ func (ir *IdleReporter) Run(ctx context.Context) {
 	ticker := time.NewTicker(30 * time.Second)
 	defer ticker.Stop()
 
-	log.Printf("[idle-reporter] reporting to runtime %s every 30s (idle timeout: %s)", ir.runtimeID, ir.idleTimeout)
+	log.Printf("[idle-reporter] reporting to runtime %s every 30s (idle timeout: %s)", ir.runtimeID, describeIdleTimeout(ir.idleTimeout))
 
 	for {
 		select {
@@ -99,7 +99,7 @@ func (ir *IdleReporter) report(ctx context.Context) {
 	idle := time.Since(lastActivity)
 	egressDelta := ir.activity.TakeEgressDelta()
 
-	if idle > ir.idleTimeout && !ir.warnedIdle {
+	if ir.idleTimeout > 0 && idle > ir.idleTimeout && !ir.warnedIdle {
 		log.Printf("[idle-reporter] WARNING: runtime %s idle for %s (threshold: %s)", ir.runtimeID, idle.Round(time.Second), ir.idleTimeout)
 		ir.warnedIdle = true
 	} else if idle <= ir.idleTimeout {
@@ -143,4 +143,14 @@ func ActivityMiddleware(activity *ActivityTracker, next http.Handler) http.Handl
 		activity.Touch()
 		next.ServeHTTP(w, r)
 	})
+}
+
+// describeIdleTimeout renders the vault's idle setting for the startup log.
+// 0 is the vault's "never idles out"; the vault, not this process, stops the
+// runtime, so the log only has to say what the setting is.
+func describeIdleTimeout(d time.Duration) string {
+	if d <= 0 {
+		return "never"
+	}
+	return d.String()
 }
