@@ -142,7 +142,7 @@ start_sidecar_with_state() {
 
 echo "Building shroud-sidecar..."
 cd "$SIDECAR_DIR"
-GOROOT="${GOROOT:-/opt/homebrew/Cellar/go/1.24.3/libexec}" go build -o shroud-sidecar . 2>&1
+GOROOT="${GOROOT:-/opt/homebrew/opt/go/libexec}" go build -o shroud-sidecar . 2>&1
 echo "Build OK"
 
 # ---------- load credentials ----------

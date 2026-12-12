@@ -368,7 +368,7 @@ test_optional_openai_success() {
 
 echo "Building..."
 cd "$SIDECAR_DIR"
-GOROOT="${GOROOT:-/opt/homebrew/Cellar/go/1.24.3/libexec}" go build -o shroud-sidecar . 2>&1
+GOROOT="${GOROOT:-/opt/homebrew/opt/go/libexec}" go build -o shroud-sidecar . 2>&1
 
 load_master_key
 start_sidecar || { echo "FATAL: sidecar start failed"; exit 1; }
