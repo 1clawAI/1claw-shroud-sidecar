@@ -8,7 +8,7 @@
 #
 # renovate.json keeps these current -- a pin nobody updates is its own problem,
 # because it freezes known-bad versions in place.
-FROM golang:1.24-alpine@sha256:8bee1901f1e530bfb4a7850aa7a479d17ae3a18beb6e09064ed54cfd245b7191 AS builder
+FROM golang:1.26.12-alpine@sha256:d8fb4fff81351d1107e8cf6e1e542e556dcb78bb55e70631c65813e4a4e685dd AS builder
 ARG VERSION=dev
 WORKDIR /src
 COPY go.mod ./
