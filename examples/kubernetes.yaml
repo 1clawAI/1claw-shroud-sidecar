@@ -16,6 +16,10 @@ spec:
     spec:
       securityContext:
         runAsNonRoot: true
+        # The image's user is named `nonroot`. Kubernetes cannot check a
+        # named user against runAsNonRoot, so give the numeric id it maps to.
+        runAsUser: 65532
+        runAsGroup: 65532
         seccompProfile:
           type: RuntimeDefault
       containers:
@@ -60,9 +64,10 @@ spec:
             limits:
               cpu: 200m
               memory: 64Mi
-          # The root filesystem is read-only. The sidecar only writes when it
-          # materializes secrets to files or keeps a state file; point those at
-          # this scratch volume.
+          # The root filesystem is read-only. This example writes nothing. If
+          # you turn on bootstrap mode, set ONECLAW_STATE_FILE to a path under
+          # /tmp (or a persistent volume): its default is under $HOME, and
+          # without a writable state file every restart provisions again.
           volumeMounts:
             - name: scratch
               mountPath: /tmp
